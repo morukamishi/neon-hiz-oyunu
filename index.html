@@ -1,0 +1,1422 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Hız - Çok Oyunculu Yarış</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f0a1e;
+            color: #ffffff;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-arcade {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .neon-border {
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.45), inset 0 0 12px rgba(168, 85, 247, 0.25);
+        }
+        .neon-text {
+            text-shadow: 0 0 12px rgba(6, 182, 212, 0.85), 0 0 24px rgba(168, 85, 247, 0.5);
+        }
+        .neon-pink-text {
+            text-shadow: 0 0 12px rgba(236, 72, 153, 0.85), 0 0 24px rgba(236, 72, 153, 0.4);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #140d29;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #06b6d4;
+            border-radius: 3px;
+        }
+        .control-btn:active, .control-btn.pressed {
+            transform: scale(0.92);
+            background-color: rgba(6, 182, 212, 0.45);
+            border-color: #22d3ee;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col justify-between relative bg-[#0f0a1e]">
+
+    <!-- Bildirim / Durum Mesaj Kutusu (Alert yerine) -->
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-11/12 max-w-md"></div>
+
+    <!-- 1. ANA MENÜ / BAĞLANTI EKRANI -->
+    <div id="menu-screen" class="fixed inset-0 bg-[#0f0a1e]/95 z-40 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="w-full max-w-md bg-[#2A1642]/90 border border-cyan-400/50 rounded-2xl p-6 sm:p-8 neon-border backdrop-blur-md my-auto">
+            <div class="text-center mb-6">
+                <span class="inline-block text-[10px] font-arcade tracking-widest uppercase px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 mb-2">
+                    Merkezi Sunucu • Socket.IO
+                </span>
+                <h1 class="font-arcade text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-500 neon-text">
+                    NEON HIZ
+                </h1>
+                <p class="text-purple-200/70 text-xs sm:text-sm mt-1">Tüm cihazlar ortak sunucuya bağlanır, oda kur ve yarış!</p>
+            </div>
+
+            <!-- Oyuncu Özelleştirme -->
+            <div class="space-y-4 mb-6">
+                <div>
+                    <label class="block text-xs font-bold text-cyan-300 uppercase tracking-wider mb-1">Sunucu Adresi (Yerel veya Ücretsiz Host)</label>
+                    <input type="text" id="server-url-input" placeholder="https://senin-sunucun.onrender.com" 
+                        class="w-full bg-[#0f0a1e] border border-purple-500/50 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-cyan-200 outline-none transition text-xs sm:text-sm font-mono">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-cyan-300 uppercase tracking-wider mb-1">Sürücü İsmi</label>
+                    <input type="text" id="player-name" maxlength="12" placeholder="İsminizi girin..." 
+                        class="w-full bg-[#0f0a1e] border border-purple-500/50 focus:border-cyan-400 rounded-xl px-4 py-3 text-white outline-none transition font-semibold">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-cyan-300 uppercase tracking-wider mb-2">Araç Rengi Seçin</label>
+                    <div id="color-picker" class="flex justify-between gap-2">
+                        <!-- Renk seçenekleri JS ile doldurulacak -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bağlantı Durumu Göstergesi -->
+            <div id="connection-status-box" class="hidden mb-4 bg-[#0f0a1e]/90 border border-cyan-500/40 rounded-xl px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-semibold text-cyan-300">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+                <span id="connection-status-text">Sunucu hazırlanıyor...</span>
+            </div>
+
+            <!-- P2P Oda İşlemleri -->
+            <div class="space-y-4 border-t border-purple-500/30 pt-6">
+                <button id="btn-create-room" class="w-full bg-gradient-to-r from-cyan-500 to-purple-600 hover:from-cyan-400 hover:to-purple-500 text-white font-arcade font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-cyan-500/30 transition transform active:scale-95 flex items-center justify-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7"></path></svg>
+                    ODA KUR (HOST OL)
+                </button>
+
+                <div class="relative flex py-1 items-center">
+                    <div class="flex-grow border-t border-purple-500/30"></div>
+                    <span class="flex-shrink mx-4 text-purple-300/60 text-xs uppercase font-bold">VEYA</span>
+                    <div class="flex-grow border-t border-purple-500/30"></div>
+                </div>
+
+                <div class="flex gap-2">
+                    <input type="text" id="room-code-input" maxlength="10" placeholder="ODA KODU" 
+                        class="w-1/2 bg-[#0f0a1e] border border-purple-500/50 focus:border-pink-500 rounded-xl px-3 py-3 text-center font-arcade uppercase tracking-widest text-white outline-none transition text-sm">
+                    <button id="btn-join-room" class="w-1/2 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white font-arcade font-bold py-3 px-4 rounded-xl shadow-lg shadow-pink-500/30 transition transform active:scale-95 text-sm">
+                        ODAYA KATIL
+                    </button>
+                </div>
+
+                <button id="btn-local-play" type="button" class="w-full bg-[#0f0a1e]/90 hover:bg-purple-900/50 border border-amber-400/50 text-amber-300 font-arcade font-bold py-2.5 px-4 rounded-xl transition transform active:scale-95 text-xs tracking-wider">
+                    ⚡ AYNI CİHAZDA 2 OYUNCU (WASD + IJKL)
+                </button>
+            </div>
+
+            <!-- Kontroller Bilgisi -->
+            <div class="mt-6 bg-[#0f0a1e]/70 rounded-xl p-3 border border-purple-500/30 text-xs text-purple-200/80 flex items-center justify-between">
+                <div>
+                    <span class="text-cyan-400 font-bold">PC:</span> WASD / Ok Tuşları
+                </div>
+                <div>
+                    <span class="text-pink-400 font-bold">Mobil:</span> Dokunmatik Pedler
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. BEKLEME ODASI (LOBİ) EKRANI -->
+    <div id="lobby-screen" class="hidden fixed inset-0 bg-[#0f0a1e]/95 z-40 flex items-center justify-center p-4">
+        <div class="w-full max-w-lg bg-[#2A1642] border border-cyan-400/50 rounded-2xl p-6 sm:p-8 neon-border">
+            <div class="flex justify-between items-start mb-6">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-purple-200/70 uppercase tracking-wider font-bold">Oda ID (Kodu)</span>
+                        <span id="role-badge" class="text-[10px] font-arcade px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">HOST</span>
+                    </div>
+                    <div class="flex items-center gap-3 mt-1">
+                        <h2 id="display-room-code" class="font-arcade text-2xl sm:text-3xl font-black text-cyan-400 tracking-widest">-----</h2>
+                        <button id="btn-copy-code" class="bg-[#0f0a1e] hover:bg-purple-900/60 border border-cyan-500/40 text-cyan-300 px-3 py-2 rounded-lg transition flex items-center gap-1.5 text-xs font-bold" title="Oda Kodunu Kopyala">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                            <span>Kopyala</span>
+                        </button>
+                    </div>
+                </div>
+                <button id="btn-leave-lobby" class="text-rose-300 hover:text-rose-200 text-xs font-bold uppercase tracking-wider bg-rose-950/60 border border-rose-500/40 px-3 py-2 rounded-lg transition">
+                    Ayrıl
+                </button>
+            </div>
+
+            <div class="mb-6">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-xs font-bold text-purple-200 uppercase tracking-wider">Bağlı Yarışçılar (<span id="player-count">1</span>/4)</span>
+                    <span class="text-xs text-emerald-400 flex items-center gap-1">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Sunucuya Bağlı
+                    </span>
+                </div>
+                <div id="lobby-players-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    <!-- Oyuncu listesi JS ile doldurulacak -->
+                </div>
+            </div>
+
+            <div id="host-controls" class="hidden">
+                <button id="btn-start-race" class="w-full bg-gradient-to-r from-emerald-400 to-cyan-500 hover:from-emerald-300 hover:to-cyan-400 text-[#0f0a1e] font-arcade font-black text-lg py-4 rounded-xl shadow-lg shadow-emerald-500/30 transition transform active:scale-95">
+                    YARIŞI BAŞLAT!
+                </button>
+                <p class="text-center text-xs text-purple-200/70 mt-2">Sen Host (Sunucu) cihazsın. Arkadaşların odaya bağlandığında yarışı başlatabilirsin.</p>
+            </div>
+            <div id="guest-waiting-msg" class="hidden text-center py-4 bg-[#0f0a1e]/70 rounded-xl border border-purple-500/30">
+                <p class="text-sm text-cyan-300 font-semibold animate-pulse">Host'un yarışı başlatması bekleniyor...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. OYUN İÇİ ARAYÜZ (HUD) & CANVAS -->
+    <div id="game-screen" class="hidden relative w-full h-full">
+        <!-- Oyun Kanvası -->
+        <canvas id="game-canvas" class="block w-full h-full"></canvas>
+
+        <!-- Geri Sayım Overlay -->
+        <div id="countdown-overlay" class="hidden fixed inset-0 pointer-events-none flex items-center justify-center z-30 bg-[#0f0a1e]/40">
+            <span id="countdown-text" class="font-arcade text-7xl sm:text-9xl font-black text-cyan-400 neon-text transform scale-100 transition-transform">3</span>
+        </div>
+
+        <!-- Üst Bilgi Paneli (HUD) -->
+        <div class="fixed top-3 left-3 right-3 flex justify-between items-start pointer-events-none z-20">
+            <!-- Sol Üst: Tur & Sıralama -->
+            <div class="flex flex-col gap-2">
+                <div class="bg-[#2A1642]/85 border border-cyan-400/50 backdrop-blur-md rounded-xl px-4 py-2 flex items-center gap-4 shadow-lg">
+                    <div>
+                        <span class="block text-[10px] text-purple-200/70 uppercase font-bold">TUR</span>
+                        <span class="font-arcade text-xl sm:text-2xl font-black text-white"><span id="hud-lap" class="text-cyan-400">1</span>/3</span>
+                    </div>
+                    <div class="h-8 w-px bg-purple-500/40"></div>
+                    <div>
+                        <span class="block text-[10px] text-purple-200/70 uppercase font-bold">SIRA</span>
+                        <span class="font-arcade text-xl sm:text-2xl font-black text-pink-400"><span id="hud-rank">1</span>.<span class="text-xs text-purple-200/70">/<span id="hud-total">1</span></span></span>
+                    </div>
+                </div>
+
+                <!-- Canlı Mini Skor Tablosu -->
+                <div id="live-leaderboard" class="bg-[#0f0a1e]/80 border border-purple-500/40 backdrop-blur-sm rounded-xl p-2.5 text-xs space-y-1.5 min-w-[145px] sm:min-w-[175px]">
+                    <!-- JS ile güncellenecek -->
+                </div>
+            </div>
+
+            <!-- Sağ Üst: Mini Harita & Kontroller -->
+            <div class="flex flex-col items-end gap-2">
+                <div class="flex items-center gap-2 pointer-events-auto">
+                    <button id="btn-toggle-touch" class="bg-[#2A1642]/90 border border-purple-400/50 text-purple-200 text-[10px] font-bold px-2.5 py-1.5 rounded-lg hover:bg-purple-800/60 transition" title="Dokunmatik Tuşları Aç/Kapat">
+                        🎮 Tuşlar
+                    </button>
+                    <span class="bg-[#2A1642]/90 border border-cyan-400/40 text-purple-100 font-arcade text-xs px-2.5 py-1.5 rounded-lg">
+                        ODA: <strong id="hud-room-code" class="text-cyan-400">-----</strong>
+                    </span>
+                    <button id="btn-quit-game" class="bg-rose-500/20 hover:bg-rose-500/40 border border-rose-500/50 text-rose-200 p-1.5 rounded-lg transition" title="Yarıştan Ayrıl">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+                
+                <!-- Mini Harita Kanvası -->
+                <div class="bg-[#0f0a1e]/90 border border-cyan-400/50 rounded-xl p-1.5 shadow-lg">
+                    <canvas id="minimap-canvas" width="130" height="90" class="rounded-lg block"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alt Orta: Hız Göstergesi (PC) -->
+        <div class="fixed bottom-4 left-1/2 transform -translate-x-1/2 pointer-events-none z-20 hidden sm:flex flex-col items-center">
+            <div class="bg-[#2A1642]/85 border border-cyan-400/50 backdrop-blur-md rounded-2xl px-6 py-2 flex items-baseline gap-1 shadow-lg">
+                <span id="hud-speed" class="font-arcade text-3xl font-black text-cyan-400">0</span>
+                <span class="text-xs font-bold text-purple-200/70">KM/S</span>
+            </div>
+        </div>
+
+        <!-- Mobil / Dokunmatik Kontroller -->
+        <div id="mobile-controls" class="fixed bottom-4 left-4 right-4 flex justify-between items-end z-20 sm:hidden pointer-events-none">
+            <!-- Sol: Yön Tuşları -->
+            <div class="flex gap-3 pointer-events-auto">
+                <button id="touch-left" class="control-btn w-16 h-16 bg-[#2A1642]/85 border-2 border-cyan-400/60 rounded-2xl flex items-center justify-center text-cyan-300 shadow-lg backdrop-blur-sm">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"></path></svg>
+                </button>
+                <button id="touch-right" class="control-btn w-16 h-16 bg-[#2A1642]/85 border-2 border-cyan-400/60 rounded-2xl flex items-center justify-center text-cyan-300 shadow-lg backdrop-blur-sm">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"></path></svg>
+                </button>
+            </div>
+
+            <!-- Orta Mobil Hız -->
+            <div class="bg-[#0f0a1e]/85 border border-purple-500/40 rounded-xl px-3 py-1 text-center mb-1">
+                <span id="mobile-hud-speed" class="font-arcade text-lg font-bold text-cyan-400">0</span>
+                <span class="block text-[9px] text-purple-200/70">KM/S</span>
+            </div>
+
+            <!-- Sağ: Fren / Gaz -->
+            <div class="flex gap-3 pointer-events-auto">
+                <button id="touch-down" class="control-btn w-14 h-16 bg-[#2A1642]/85 border-2 border-pink-500/60 rounded-2xl flex items-center justify-center text-pink-300 font-arcade font-bold text-xs shadow-lg backdrop-blur-sm">
+                    FREN
+                </button>
+                <button id="touch-up" class="control-btn w-16 h-20 bg-emerald-500/25 border-2 border-emerald-400 rounded-2xl flex items-center justify-center text-emerald-300 font-arcade font-bold text-sm shadow-lg backdrop-blur-sm">
+                    GAZ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. YARIŞ BİTİŞ EKRANI (PODYUM) -->
+    <div id="gameover-screen" class="hidden fixed inset-0 bg-[#0f0a1e]/90 z-40 flex items-center justify-center p-4 backdrop-blur-md">
+        <div class="w-full max-w-md bg-[#2A1642] border border-pink-500/60 rounded-2xl p-6 sm:p-8 text-center shadow-2xl shadow-pink-500/20">
+            <h2 class="font-arcade text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-pink-400 to-cyan-400 mb-2">
+                YARIŞ BİTTİ!
+            </h2>
+            <p class="text-purple-200/70 text-sm mb-6">Podyum Sıralaması</p>
+
+            <div id="podium-list" class="space-y-3 mb-8 text-left">
+                <!-- Podyum sonuçları JS ile doldurulacak -->
+            </div>
+
+            <div id="gameover-host-actions" class="hidden space-y-3">
+                <button id="btn-back-lobby" class="w-full bg-gradient-to-r from-cyan-500 to-purple-600 hover:from-cyan-400 hover:to-purple-500 text-white font-arcade font-bold py-3.5 rounded-xl shadow-lg transition">
+                    LOBİYE DÖN & YENİDEN OYNA
+                </button>
+            </div>
+            <div id="gameover-guest-msg" class="hidden text-xs text-cyan-300 font-semibold animate-pulse">
+                Host'un yeni yarış başlatması bekleniyor...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. BİLDİRİM SİSTEMİ & RENK PALETİ
+        // ==========================================
+        const CAR_COLORS = [
+            { name: 'Neon Camgöbeği', hex: '#22d3ee', glow: 'rgba(34, 211, 238, 0.7)' },
+            { name: 'Siber Pembe', hex: '#ec4899', glow: 'rgba(236, 72, 153, 0.7)' },
+            { name: 'Asit Yeşili', hex: '#4ade80', glow: 'rgba(74, 222, 128, 0.7)' },
+            { name: 'Plazma Moru', hex: '#a855f7', glow: 'rgba(168, 85, 247, 0.7)' },
+            { name: 'Güneş Turuncusu', hex: '#fb923c', glow: 'rgba(251, 146, 60, 0.7)' },
+            { name: 'Altın Sarısı', hex: '#facc15', glow: 'rgba(250, 204, 21, 0.7)' }
+        ];
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-[#2A1642]/95 border-cyan-400 text-cyan-200',
+                success: 'bg-emerald-950/95 border-emerald-400 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500 text-rose-200',
+                warn: 'bg-amber-950/95 border-amber-400 text-amber-200'
+            };
+            toast.className = `border px-4 py-3 rounded-xl shadow-xl backdrop-blur-md text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        // ==========================================
+        // 3. UYGULAMA DURUMU & MERKEZİ SUNUCU BAĞLANTISI
+        // ==========================================
+        let socket = null;
+        let connectedServerUrl = '';
+        let isHost = false;
+        let isLocalMode = false;
+        let myId = null;
+        let roomCode = '';
+
+        let selectedColor = CAR_COLORS[0];
+        let gamePhase = 'menu'; // 'menu' | 'lobby' | 'countdown' | 'racing' | 'finished'
+        let countdownValue = 3;
+        let raceStartTime = 0;
+        let touchControlsEnabled = true;
+
+        let players = [];
+        let skidMarks = [];
+        let particles = [];
+
+        const inputState = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            p2Up: false,
+            p2Down: false,
+            p2Left: false,
+            p2Right: false
+        };
+
+        const remoteInputs = new Map();
+
+        function getDefaultServerUrl() {
+            if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+                if (window.location.hostname) {
+                    return `${window.location.protocol}//${window.location.hostname}:${window.location.port || '3000'}`;
+                }
+            }
+            return 'http://localhost:3000';
+        }
+
+        function setConnectionStatus(show, text = '') {
+            const box = document.getElementById('connection-status-box');
+            const label = document.getElementById('connection-status-text');
+            if (!box || !label) return;
+            if (show) {
+                box.classList.remove('hidden');
+                label.textContent = text;
+            } else {
+                box.classList.add('hidden');
+            }
+        }
+
+        function disconnectSocket() {
+            try {
+                if (socket) {
+                    socket.removeAllListeners();
+                    socket.disconnect();
+                    socket = null;
+                }
+            } catch (e) {
+                console.warn('Soket kapatma uyarısı:', e);
+            }
+            connectedServerUrl = '';
+            setConnectionStatus(false);
+        }
+
+        function ensureServerConnection(onConnected) {
+            if (typeof io === 'undefined') {
+                showToast('Socket.IO istemci kütüphanesi yüklenemedi.', 'error');
+                return;
+            }
+
+            const inputEl = document.getElementById('server-url-input');
+            const targetUrl = ((inputEl?.value || getDefaultServerUrl()).trim()).replace(/\/+$/, '');
+
+            if (socket && socket.connected && connectedServerUrl === targetUrl) {
+                onConnected(socket);
+                return;
+            }
+
+            disconnectSocket();
+            setConnectionStatus(true, `Sunucuya bağlanılıyor (${targetUrl})...`);
+
+            let settled = false;
+            const s = io(targetUrl, {
+                transports: ['websocket', 'polling'],
+                timeout: 6000,
+                reconnection: true
+            });
+            socket = s;
+            connectedServerUrl = targetUrl;
+
+            const connectTimer = setTimeout(() => {
+                if (settled) return;
+                setConnectionStatus(false);
+                showToast(`Sunucuya ulaşılamadı (${targetUrl}). server.js çalışıyor mu?`, 'error');
+            }, 6500);
+
+            s.on('connect', () => {
+                clearTimeout(connectTimer);
+                myId = s.id;
+                setConnectionStatus(false);
+                if (!settled) {
+                    settled = true;
+                    onConnected(s);
+                }
+            });
+
+            s.on('connect_error', (err) => {
+                clearTimeout(connectTimer);
+                console.warn('Sunucu bağlantı hatası:', err);
+                setConnectionStatus(false);
+                if (!settled) {
+                    settled = true;
+                    showToast(`Sunucu hatası: ${err?.message || 'Bağlantı reddedildi'}.`, 'error');
+                }
+            });
+
+            s.on('room_error', ({ message }) => {
+                showToast(message || 'Oda işlemi başarısız.', 'error');
+            });
+
+            s.on('room_joined', ({ yourId, state }) => {
+                myId = yourId;
+                applyRoomState(state);
+                switchScreen('lobby');
+                renderLobby();
+                showToast(`Oda hazır! Kod: ${state.code}`, 'success');
+            });
+
+            s.on('room_update', (state) => {
+                applyRoomState(state);
+                if (gamePhase === 'lobby') {
+                    renderLobby();
+                } else {
+                    updateHUD();
+                }
+            });
+
+            s.on('countdown_tick', ({ value }) => {
+                countdownValue = value;
+                gamePhase = value > 0 ? 'countdown' : 'racing';
+                switchScreen('game');
+                updateCountdownUI(value);
+                if (value === 0) {
+                    raceStartTime = performance.now();
+                    setTimeout(() => {
+                        document.getElementById('countdown-overlay')?.classList.add('hidden');
+                    }, 600);
+                }
+            });
+
+            s.on('race_started', (state) => {
+                applyRoomState(state);
+                gamePhase = 'racing';
+                raceStartTime = performance.now();
+                switchScreen('game');
+                updateHUD();
+            });
+
+            s.on('state_broadcast', (payload) => {
+                if (!payload || isHost) return;
+                if (payload.phase) gamePhase = payload.phase;
+                if (Array.isArray(payload.players)) {
+                    players = payload.players.map((sp, idx) => {
+                        const prev = players.find((old) => old.id === sp.id) || createPlayerObject(sp.id, sp.name, { hex: sp.color, glow: sp.color }, idx);
+                        return { ...prev, ...sp };
+                    });
+                }
+                if (Array.isArray(payload.skidMarks)) {
+                    skidMarks = payload.skidMarks;
+                }
+                if (gamePhase === 'racing') {
+                    document.getElementById('countdown-overlay')?.classList.add('hidden');
+                }
+                updateHUD();
+                if (gamePhase === 'finished') {
+                    showGameOver(getSortedStandings());
+                }
+            });
+
+            s.on('disconnect', () => {
+                if (gamePhase !== 'menu' && !isLocalMode) {
+                    showToast('Sunucu bağlantısı kesildi.', 'warn');
+                    leaveToMenu();
+                }
+            });
+        }
+
+        function applyRoomState(state) {
+            if (!state) return;
+            roomCode = state.code || roomCode;
+            isHost = state.hostId === myId;
+            gamePhase = state.phase || gamePhase;
+            if (Array.isArray(state.players)) {
+                players = state.players.map((sp, idx) => {
+                    const existing = players.find((p) => p.id === sp.id);
+                    const base = createPlayerObject(sp.id, sp.name, { hex: sp.color, glow: sp.color }, idx);
+                    return {
+                        ...(existing || base),
+                        ...sp,
+                        glow: sp.color
+                    };
+                });
+            }
+        }
+
+        function activateLocalSandboxFallback(reasonText = "Aynı Cihazda 2 Oyuncu Modu açıldı (1. Oyuncu: WASD/Oklar, 2. Oyuncu: IJKL).") {
+            try {
+                disconnectSocket();
+                isHost = true;
+                isLocalMode = true;
+                roomCode = 'YEREL2P';
+                myId = 'local-p1';
+
+                const p1Name = (document.getElementById('player-name')?.value || '').trim() || 'Sürücü 1';
+                players = [
+                    createPlayerObject('local-p1', p1Name, selectedColor, 0),
+                    createPlayerObject('local-p2', 'Sürücü 2 (IJKL)', CAR_COLORS[1], 1)
+                ];
+
+                showToast(reasonText, 'warn');
+                switchScreen('lobby');
+                renderLobby();
+            } catch (err) {
+                console.error('Yerel mod başlatılamadı:', err);
+                showToast('Yerel mod başlatılırken hata oluştu.', 'error');
+            }
+        }
+
+        // ==========================================
+        // 4. OYUNCU NESNESİ & EKRAN GEÇİŞLERİ
+        // ==========================================
+        function createPlayerObject(id, name, colorObj, slotIndex = 0) {
+            const startSample = TRACK_SAMPLES[0];
+            const perpAngle = startSample.angle + Math.PI / 2;
+            const row = Math.floor(slotIndex / 2);
+            const col = slotIndex % 2 === 0 ? -1 : 1;
+            const lateralOffset = col * 42;
+            const backOffset = -row * 56 - 24;
+
+            const x = startSample.x + Math.cos(startSample.angle) * backOffset + Math.cos(perpAngle) * lateralOffset;
+            const y = startSample.y + Math.sin(startSample.angle) * backOffset + Math.sin(perpAngle) * lateralOffset;
+
+            return {
+                id,
+                name,
+                color: colorObj.hex,
+                glow: colorObj.glow || colorObj.hex,
+                x,
+                y,
+                vx: 0,
+                vy: 0,
+                angle: startSample.angle,
+                speed: 0,
+                lap: 1,
+                checkpoint: 0,
+                totalProgress: 0,
+                lastTrackIdx: 0,
+                finished: false,
+                finishTime: null,
+                drifting: false
+            };
+        }
+
+        function switchScreen(screenName) {
+            ['menu-screen', 'lobby-screen', 'game-screen', 'gameover-screen'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add('hidden');
+            });
+
+            if (screenName === 'menu') {
+                document.getElementById('menu-screen')?.classList.remove('hidden');
+            } else if (screenName === 'lobby') {
+                document.getElementById('lobby-screen')?.classList.remove('hidden');
+            } else if (screenName === 'game') {
+                document.getElementById('game-screen')?.classList.remove('hidden');
+                resizeCanvases();
+            } else if (screenName === 'gameover') {
+                document.getElementById('gameover-screen')?.classList.remove('hidden');
+            }
+        }
+
+        function initColorPicker() {
+            const container = document.getElementById('color-picker');
+            if (!container) return;
+            container.innerHTML = '';
+
+            CAR_COLORS.forEach((c, index) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const isSelected = index === 0;
+                btn.className = `w-9 h-9 sm:w-10 sm:h-10 rounded-full transition transform hover:scale-110 border-2 ${
+                    isSelected ? 'border-white scale-110 ring-2 ring-cyan-400' : 'border-transparent opacity-80'
+                }`;
+                btn.style.backgroundColor = c.hex;
+                btn.style.boxShadow = `0 0 12px ${c.glow}`;
+                btn.title = c.name;
+
+                btn.addEventListener('click', () => {
+                    selectedColor = c;
+                    Array.from(container.children).forEach((child) => {
+                        child.className = 'w-9 h-9 sm:w-10 sm:h-10 rounded-full transition transform hover:scale-110 border-2 border-transparent opacity-80';
+                    });
+                    btn.className = 'w-9 h-9 sm:w-10 sm:h-10 rounded-full transition transform hover:scale-110 border-2 border-white scale-110 ring-2 ring-cyan-400';
+                });
+                container.appendChild(btn);
+            });
+        }
+
+        // ==========================================
+        // 5. LOBİ & PEERJS P2P BAĞLANTILARI
+        // ==========================================
+        function renderLobby() {
+            const codeEl = document.getElementById('display-room-code');
+            const roleEl = document.getElementById('role-badge');
+            const countEl = document.getElementById('player-count');
+            const listEl = document.getElementById('lobby-players-list');
+            const hostCtrl = document.getElementById('host-controls');
+            const guestMsg = document.getElementById('guest-waiting-msg');
+
+            if (codeEl) codeEl.textContent = roomCode;
+            if (roleEl) {
+                roleEl.textContent = isLocalMode ? 'YEREL 2P' : (isHost ? 'HOST (ODA YÖNETİCİSİ)' : 'OYUNCU');
+            }
+            if (countEl) countEl.textContent = String(players.length);
+
+            if (listEl) {
+                listEl.innerHTML = '';
+                players.forEach((p, idx) => {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between bg-[#0f0a1e]/85 border border-purple-500/30 rounded-xl px-4 py-2.5';
+                    row.innerHTML = `
+                        <div class="flex items-center gap-3">
+                            <span class="w-4 h-4 rounded-full inline-block" style="background:${p.color}; box-shadow:0 0 10px ${p.color};"></span>
+                            <span class="font-bold text-sm text-white">${escapeHtml(p.name)}</span>
+                        </div>
+                        <span class="text-[11px] font-arcade px-2 py-0.5 rounded bg-purple-900/60 text-cyan-300">
+                            ${idx === 0 ? 'HOST' : 'OYUNCU ' + (idx + 1)}
+                        </span>
+                    `;
+                    listEl.appendChild(row);
+                });
+            }
+
+            if (isHost) {
+                hostCtrl?.classList.remove('hidden');
+                guestMsg?.classList.add('hidden');
+            } else {
+                hostCtrl?.classList.add('hidden');
+                guestMsg?.classList.remove('hidden');
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function createRoom() {
+            isLocalMode = false;
+            const playerName = (document.getElementById('player-name')?.value || '').trim() || 'Host Pilot';
+
+            ensureServerConnection((s) => {
+                s.emit('create_room', {
+                    name: playerName,
+                    color: selectedColor.hex
+                });
+            });
+        }
+
+        function joinRoom(overrideCode = null) {
+            const rawInput = overrideCode !== null ? overrideCode : (document.getElementById('room-code-input')?.value || '');
+            const targetCode = rawInput.trim().toUpperCase();
+            if (!targetCode) {
+                showToast('Lütfen geçerli bir oda kodu girin.', 'warn');
+                return;
+            }
+
+            isLocalMode = false;
+            const playerName = (document.getElementById('player-name')?.value || '').trim() || 'Misafir Pilot';
+
+            ensureServerConnection((s) => {
+                s.emit('join_room', {
+                    code: targetCode,
+                    name: playerName,
+                    color: selectedColor.hex
+                });
+            });
+        }
+
+        function leaveToMenu() {
+            if (!isLocalMode && socket && socket.connected) {
+                socket.emit('leave_room');
+            }
+            disconnectSocket();
+            isHost = false;
+            isLocalMode = false;
+            gamePhase = 'menu';
+            players = [];
+            skidMarks = [];
+            particles = [];
+            remoteInputs.clear();
+            switchScreen('menu');
+        }
+
+        // ==========================================
+        // 6. YARIŞ BAŞLATMA, FİZİK & ÇARPIŞMALAR
+        // ==========================================
+        function resetPlayersForRace() {
+            skidMarks = [];
+            particles = [];
+            players = players.map((p, idx) => createPlayerObject(p.id, p.name, { hex: p.color, glow: p.color }, idx));
+        }
+
+        function startCountdownAsHost() {
+            if (!isHost) return;
+            resetPlayersForRace();
+            switchScreen('game');
+            updateHUD();
+
+            if (isLocalMode) {
+                gamePhase = 'countdown';
+                countdownValue = 3;
+                updateCountdownUI(3);
+                let val = 3;
+                const timer = setInterval(() => {
+                    val -= 1;
+                    if (val > 0) {
+                        countdownValue = val;
+                        updateCountdownUI(val);
+                    } else {
+                        clearInterval(timer);
+                        updateCountdownUI(0);
+                        gamePhase = 'racing';
+                        raceStartTime = performance.now();
+                        setTimeout(() => {
+                            document.getElementById('countdown-overlay')?.classList.add('hidden');
+                        }, 600);
+                    }
+                }, 1000);
+                return;
+            }
+
+            if (socket && socket.connected) {
+                socket.emit('start_race');
+            }
+        }
+
+        function updateCountdownUI(val) {
+            const overlay = document.getElementById('countdown-overlay');
+            const text = document.getElementById('countdown-text');
+            if (!overlay || !text) return;
+            overlay.classList.remove('hidden');
+            text.textContent = val > 0 ? String(val) : 'BAŞLA!';
+        }
+
+        function getInputForPlayer(player, index) {
+            if (isLocalMode) {
+                if (index === 0) {
+                    return {
+                        up: inputState.up,
+                        down: inputState.down,
+                        left: inputState.left,
+                        right: inputState.right
+                    };
+                }
+                return {
+                    up: inputState.p2Up,
+                    down: inputState.p2Down,
+                    left: inputState.p2Left,
+                    right: inputState.p2Right
+                };
+            }
+
+            if (player.id === myId) {
+                return {
+                    up: inputState.up,
+                    down: inputState.down,
+                    left: inputState.left,
+                    right: inputState.right
+                };
+            }
+
+            return remoteInputs.get(player.id) || { up: false, down: false, left: false, right: false };
+        }
+
+        function stepPhysics(dt) {
+            const accelForce = 740;
+            const brakeForce = 620;
+            const maxRoadSpeed = 610;
+            const maxOffroadSpeed = 310;
+            const turnRate = 3.25;
+
+            players.forEach((p, idx) => {
+                const ctrl = getInputForPlayer(p, idx);
+                const trackInfo = getClosestTrackInfo(p.x, p.y, p.lastTrackIdx);
+                const onRoad = trackInfo.distance <= TRACK_HALF_WIDTH;
+                const maxSpeed = onRoad ? maxRoadSpeed : maxOffroadSpeed;
+
+                let forwardSpeed = p.vx * Math.cos(p.angle) + p.vy * Math.sin(p.angle);
+                let lateralSpeed = -p.vx * Math.sin(p.angle) + p.vy * Math.cos(p.angle);
+
+                if (ctrl.up) {
+                    forwardSpeed += accelForce * dt;
+                } else if (ctrl.down) {
+                    forwardSpeed -= brakeForce * dt;
+                } else {
+                    forwardSpeed *= Math.pow(0.35, dt);
+                }
+
+                forwardSpeed = Math.max(-180, Math.min(maxSpeed, forwardSpeed));
+
+                const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 110);
+                const reverseSign = forwardSpeed >= -5 ? 1 : -1;
+                if (ctrl.left) {
+                    p.angle -= turnRate * speedFactor * reverseSign * dt;
+                }
+                if (ctrl.right) {
+                    p.angle += turnRate * speedFactor * reverseSign * dt;
+                }
+
+                const grip = onRoad ? 6.5 : 4.2;
+                lateralSpeed *= Math.pow(0.04, grip * dt);
+
+                p.vx = Math.cos(p.angle) * forwardSpeed - Math.sin(p.angle) * lateralSpeed;
+                p.vy = Math.sin(p.angle) * forwardSpeed + Math.cos(p.angle) * lateralSpeed;
+                p.speed = Math.hypot(p.vx, p.vy);
+
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+
+                const arenaLimit = 1350;
+                p.x = Math.max(-arenaLimit, Math.min(arenaLimit, p.x));
+                p.y = Math.max(-arenaLimit, Math.min(arenaLimit, p.y));
+
+                p.drifting = Math.abs(lateralSpeed) > 75 && p.speed > 140;
+                if (p.drifting && skidMarks.length < 350) {
+                    skidMarks.push({
+                        x: p.x - Math.cos(p.angle) * 14,
+                        y: p.y - Math.sin(p.angle) * 14,
+                        angle: p.angle,
+                        alpha: 0.45
+                    });
+                }
+
+                if (p.speed > 120 && Math.random() < 0.35 && particles.length < 180) {
+                    particles.push({
+                        x: p.x - Math.cos(p.angle) * 20 + (Math.random() - 0.5) * 8,
+                        y: p.y - Math.sin(p.angle) * 20 + (Math.random() - 0.5) * 8,
+                        vx: -Math.cos(p.angle) * 40 + (Math.random() - 0.5) * 30,
+                        vy: -Math.sin(p.angle) * 40 + (Math.random() - 0.5) * 30,
+                        color: onRoad ? p.color : '#4ade80',
+                        life: 0.35,
+                        maxLife: 0.35
+                    });
+                }
+
+                // Kontrol noktaları ve tur sayacı
+                const updatedInfo = getClosestTrackInfo(p.x, p.y, p.lastTrackIdx);
+                const sampleCount = TRACK_SAMPLES.length;
+                const prevIdx = p.lastTrackIdx;
+                const currIdx = updatedInfo.index;
+
+                let deltaIdx = currIdx - prevIdx;
+                if (deltaIdx > sampleCount / 2) deltaIdx -= sampleCount;
+                if (deltaIdx < -sampleCount / 2) deltaIdx += sampleCount;
+
+                if (deltaIdx > -15 && deltaIdx < 45) {
+                    p.lastTrackIdx = currIdx;
+                }
+
+                const progressRatio = currIdx / sampleCount;
+                if (p.checkpoint === 0 && progressRatio > 0.25 && progressRatio < 0.5) {
+                    p.checkpoint = 1;
+                } else if (p.checkpoint === 1 && progressRatio > 0.55 && progressRatio < 0.8) {
+                    p.checkpoint = 2;
+                } else if (p.checkpoint === 2 && progressRatio > 0.8) {
+                    p.checkpoint = 3;
+                } else if (p.checkpoint === 3 && prevIdx > sampleCount * 0.85 && currIdx < sampleCount * 0.15) {
+                    p.checkpoint = 0;
+                    if (!p.finished) {
+                        if (p.lap >= TOTAL_LAPS) {
+                            p.finished = true;
+                            p.finishTime = performance.now() - raceStartTime;
+                        } else {
+                            p.lap += 1;
+                            if (p.id === myId || isLocalMode) {
+                                showToast(`Tur ${p.lap}/${TOTAL_LAPS}!`, 'info');
+                            }
+                        }
+                    }
+                }
+
+                p.totalProgress = (p.lap - 1) + (currIdx / sampleCount) + (p.finished ? 10 : 0);
+            });
+
+            // Araçlar arası çarpışma fiziği
+            const carRadius = 22;
+            for (let i = 0; i < players.length; i++) {
+                for (let j = i + 1; j < players.length; j++) {
+                    const a = players[i];
+                    const b = players[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const dist = Math.hypot(dx, dy);
+                    const minDist = carRadius * 2;
+                    if (dist > 0.001 && dist < minDist) {
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+                        const overlap = (minDist - dist) * 0.5;
+                        a.x -= nx * overlap;
+                        a.y -= ny * overlap;
+                        b.x += nx * overlap;
+                        b.y += ny * overlap;
+
+                        const rvx = b.vx - a.vx;
+                        const rvy = b.vy - a.vy;
+                        const velAlongNormal = rvx * nx + rvy * ny;
+                        if (velAlongNormal < 0) {
+                            const restitution = 0.65;
+                            const impulse = -(1 + restitution) * velAlongNormal * 0.5;
+                            a.vx -= impulse * nx;
+                            a.vy -= impulse * ny;
+                            b.vx += impulse * nx;
+                            b.vy += impulse * ny;
+                        }
+                    }
+                }
+            }
+
+            skidMarks.forEach((s) => { s.alpha -= dt * 0.04; });
+            skidMarks = skidMarks.filter((s) => s.alpha > 0.02);
+
+            particles.forEach((pt) => {
+                pt.x += pt.vx * dt;
+                pt.y += pt.vy * dt;
+                pt.life -= dt;
+            });
+            particles = particles.filter((pt) => pt.life > 0);
+
+            if (players.length > 0 && players.every((p) => p.finished)) {
+                gamePhase = 'finished';
+                const sorted = getSortedStandings();
+                showGameOver(sorted);
+            }
+        }
+
+        function getSortedStandings() {
+            return [...players].sort((a, b) => {
+                if (a.finished && b.finished) {
+                    return (a.finishTime || Infinity) - (b.finishTime || Infinity);
+                }
+                if (a.finished) return -1;
+                if (b.finished) return 1;
+                return (b.totalProgress || 0) - (a.totalProgress || 0);
+            });
+        }
+
+        // ==========================================
+        // 7. ÇİZİM (CANVAS & MİNİ HARİTA & HUD)
+        // ==========================================
+        function resizeCanvases() {
+            const canvas = document.getElementById('game-canvas');
+            if (!canvas) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const width = canvas.clientWidth || window.innerWidth;
+            const height = canvas.clientHeight || window.innerHeight;
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+        }
+
+        function renderScene() {
+            const canvas = document.getElementById('game-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const viewW = canvas.width / dpr;
+            const viewH = canvas.height / dpr;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            // Arka plan ızgarası
+            ctx.fillStyle = '#0d081a';
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            const focusPlayer = players.find((p) => p.id === myId) || players[0];
+            const camX = focusPlayer ? focusPlayer.x : 0;
+            const camY = focusPlayer ? focusPlayer.y : -400;
+
+            ctx.translate(viewW / 2 - camX, viewH / 2 - camY);
+
+            // Izgara çizgileri
+            ctx.strokeStyle = 'rgba(168, 85, 247, 0.10)';
+            ctx.lineWidth = 1;
+            const gridSize = 120;
+            const startX = Math.floor((camX - viewW) / gridSize) * gridSize;
+            const endX = camX + viewW;
+            const startY = Math.floor((camY - viewH) / gridSize) * gridSize;
+            const endY = camY + viewH;
+
+            ctx.beginPath();
+            for (let gx = startX; gx <= endX; gx += gridSize) {
+                ctx.moveTo(gx, startY);
+                ctx.lineTo(gx, endY);
+            }
+            for (let gy = startY; gy <= endY; gy += gridSize) {
+                ctx.moveTo(startX, gy);
+                ctx.lineTo(endX, gy);
+            }
+            ctx.stroke();
+
+            // Pist dış neon kenarlıkları ve asfalt
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            ctx.beginPath();
+            TRACK_SAMPLES.forEach((pt, i) => {
+                if (i === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.closePath();
+
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
+            ctx.lineWidth = TRACK_HALF_WIDTH * 2 + 22;
+            ctx.stroke();
+
+            ctx.strokeStyle = '#1b1330';
+            ctx.lineWidth = TRACK_HALF_WIDTH * 2;
+            ctx.stroke();
+
+            // Orta kesikli çizgi
+            ctx.save();
+            ctx.setLineDash([24, 28]);
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.restore();
+
+            // Başlangıç / Bitiş çizgisi
+            const startPt = TRACK_SAMPLES[0];
+            ctx.save();
+            ctx.translate(startPt.x, startPt.y);
+            ctx.rotate(startPt.angle);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(-8, -TRACK_HALF_WIDTH, 16, TRACK_HALF_WIDTH * 2);
+            ctx.fillStyle = '#ec4899';
+            for (let y = -TRACK_HALF_WIDTH; y < TRACK_HALF_WIDTH; y += 24) {
+                ctx.fillRect(-8, y, 8, 12);
+                ctx.fillRect(0, y + 12, 8, 12);
+            }
+            ctx.restore();
+
+            // Lastik izleri
+            skidMarks.forEach((s) => {
+                ctx.save();
+                ctx.translate(s.x, s.y);
+                ctx.rotate(s.angle);
+                ctx.fillStyle = `rgba(15, 23, 42, ${s.alpha})`;
+                ctx.fillRect(-6, -10, 12, 5);
+                ctx.fillRect(-6, 5, 12, 5);
+                ctx.restore();
+            });
+
+            // Parçacıklar
+            particles.forEach((pt) => {
+                const alpha = Math.max(0, pt.life / pt.maxLife);
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+
+            // Araçlar
+            players.forEach((p) => {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.angle);
+
+                ctx.shadowColor = p.glow || p.color;
+                ctx.shadowBlur = 16;
+
+                // Gövde
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.roundRect(-22, -13, 44, 26, 7);
+                ctx.fill();
+
+                // Ön cam
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.roundRect(2, -9, 11, 18, 3);
+                ctx.fill();
+
+                // Farlar
+                ctx.fillStyle = '#fef08a';
+                ctx.fillRect(19, -10, 3, 5);
+                ctx.fillRect(19, 5, 3, 5);
+
+                ctx.restore();
+
+                // İsim etiketi
+                ctx.font = 'bold 12px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = 'rgba(0,0,0,0.85)';
+                ctx.shadowBlur = 6;
+                ctx.fillText(p.name, p.x, p.y - 24);
+                ctx.shadowBlur = 0;
+            });
+
+            ctx.restore();
+
+            renderMinimap();
+        }
+
+        function renderMinimap() {
+            const mini = document.getElementById('minimap-canvas');
+            if (!mini) return;
+            const mctx = mini.getContext('2d');
+            if (!mctx) return;
+
+            mctx.clearRect(0, 0, mini.width, mini.height);
+            mctx.fillStyle = '#0b0617';
+            mctx.fillRect(0, 0, mini.width, mini.height);
+
+            const scaleX = (mini.width - 24) / 2300;
+            const scaleY = (mini.height - 20) / 1450;
+            const scale = Math.min(scaleX, scaleY);
+            const offsetX = mini.width / 2;
+            const offsetY = mini.height / 2 + 4;
+
+            mctx.beginPath();
+            TRACK_SAMPLES.forEach((pt, idx) => {
+                const mx = offsetX + pt.x * scale;
+                const my = offsetY + pt.y * scale;
+                if (idx === 0) mctx.moveTo(mx, my);
+                else mctx.lineTo(mx, my);
+            });
+            mctx.closePath();
+            mctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+            mctx.lineWidth = 4;
+            mctx.stroke();
+
+            players.forEach((p) => {
+                const px = offsetX + p.x * scale;
+                const py = offsetY + p.y * scale;
+                mctx.fillStyle = p.color;
+                mctx.beginPath();
+                mctx.arc(px, py, 3.5, 0, Math.PI * 2);
+                mctx.fill();
+            });
+        }
+
+        function updateHUD() {
+            const sorted = getSortedStandings();
+            const meIdx = sorted.findIndex((p) => p.id === myId);
+            const me = meIdx >= 0 ? sorted[meIdx] : players[0];
+
+            const lapEl = document.getElementById('hud-lap');
+            const rankEl = document.getElementById('hud-rank');
+            const totalEl = document.getElementById('hud-total');
+            const speedEl = document.getElementById('hud-speed');
+            const mobileSpeedEl = document.getElementById('mobile-hud-speed');
+            const roomCodeEl = document.getElementById('hud-room-code');
+            const lbEl = document.getElementById('live-leaderboard');
+
+            if (me) {
+                if (lapEl) lapEl.textContent = String(Math.min(me.lap || 1, TOTAL_LAPS));
+                const kmh = Math.round((me.speed || 0) * 0.34);
+                if (speedEl) speedEl.textContent = String(kmh);
+                if (mobileSpeedEl) mobileSpeedEl.textContent = String(kmh);
+            }
+            if (rankEl) rankEl.textContent = String(meIdx >= 0 ? meIdx + 1 : 1);
+            if (totalEl) totalEl.textContent = String(players.length || 1);
+            if (roomCodeEl) roomCodeEl.textContent = roomCode || '-----';
+
+            if (lbEl) {
+                lbEl.innerHTML = sorted.map((p, idx) => `
+                    <div class="flex items-center justify-between gap-2 text-slate-100">
+                        <span class="truncate font-semibold">${idx + 1}. ${escapeHtml(p.name)}</span>
+                        <span class="font-arcade text-[10px] text-cyan-300">T${Math.min(p.lap || 1, TOTAL_LAPS)}</span>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function showGameOver(results) {
+            const listEl = document.getElementById('podium-list');
+            const hostAct = document.getElementById('gameover-host-actions');
+            const guestMsg = document.getElementById('gameover-guest-msg');
+
+            switchScreen('gameover');
+
+            if (listEl) {
+                listEl.innerHTML = (results || []).map((p, i) => `
+                    <div class="flex items-center justify-between bg-[#0f0a1e]/85 border border-purple-500/40 rounded-xl px-4 py-3">
+                        <div class="flex items-center gap-3">
+                            <span class="font-arcade text-lg font-black ${i === 0 ? 'text-amber-300' : i === 1 ? 'text-slate-300' : i === 2 ? 'text-amber-600' : 'text-purple-300'}">#${i + 1}</span>
+                            <span class="w-3.5 h-3.5 rounded-full inline-block" style="background:${p.color};"></span>
+                            <span class="font-bold text-white">${escapeHtml(p.name)}</span>
+                        </div>
+                        <span class="text-xs font-arcade text-cyan-300">
+                            ${p.finishTime ? (p.finishTime / 1000).toFixed(2) + 's' : 'Tur ' + Math.min(p.lap || 1, TOTAL_LAPS)}
+                        </span>
+                    </div>
+                `).join('');
+            }
+
+            if (isHost) {
+                hostAct?.classList.remove('hidden');
+                guestMsg?.classList.add('hidden');
+            } else {
+                hostAct?.classList.add('hidden');
+                guestMsg?.classList.remove('hidden');
+            }
+        }
+
+        // ==========================================
+        // 8. ANA DÖNGÜ & OLAY BAĞLANTILARI
+        // ==========================================
+        let lastFrameTime = performance.now();
+        let netSyncTimer = 0;
+
+        function gameLoop(now) {
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+            lastFrameTime = now;
+
+            try {
+                if (isHost && (gamePhase === 'racing' || gamePhase === 'finished')) {
+                    stepPhysics(dt);
+                    updateHUD();
+
+                    if (!isLocalMode && socket && socket.connected) {
+                        netSyncTimer += dt;
+                        if (netSyncTimer >= 0.033) {
+                            netSyncTimer = 0;
+                            socket.emit('sync_state', {
+                                phase: gamePhase,
+                                players,
+                                skidMarks: skidMarks.slice(-100)
+                            });
+                        }
+                    }
+                }
+
+                if (!isHost && !isLocalMode && gamePhase === 'racing' && socket && socket.connected) {
+                    socket.emit('player_input', {
+                        up: inputState.up,
+                        down: inputState.down,
+                        left: inputState.left,
+                        right: inputState.right
+                    });
+                }
+
+                if (gamePhase === 'countdown' || gamePhase === 'racing' || gamePhase === 'finished') {
+                    renderScene();
+                }
+            } catch (err) {
+                console.error('gameLoop hatası:', err);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function bindControls() {
+            window.addEventListener('keydown', (e) => {
+                const code = e.code;
+                if (code === 'KeyW' || code === 'ArrowUp') inputState.up = true;
+                if (code === 'KeyS' || code === 'ArrowDown') inputState.down = true;
+                if (code === 'KeyA' || code === 'ArrowLeft') inputState.left = true;
+                if (code === 'KeyD' || code === 'ArrowRight') inputState.right = true;
+
+                if (code === 'KeyI') inputState.p2Up = true;
+                if (code === 'KeyK') inputState.p2Down = true;
+                if (code === 'KeyJ') inputState.p2Left = true;
+                if (code === 'KeyL') inputState.p2Right = true;
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const code = e.code;
+                if (code === 'KeyW' || code === 'ArrowUp') inputState.up = false;
+                if (code === 'KeyS' || code === 'ArrowDown') inputState.down = false;
+                if (code === 'KeyA' || code === 'ArrowLeft') inputState.left = false;
+                if (code === 'KeyD' || code === 'ArrowRight') inputState.right = false;
+
+                if (code === 'KeyI') inputState.p2Up = false;
+                if (code === 'KeyK') inputState.p2Down = false;
+                if (code === 'KeyJ') inputState.p2Left = false;
+                if (code === 'KeyL') inputState.p2Right = false;
+            });
+
+            const bindTouchBtn = (id, keyName) => {
+                const btn = document.getElementById(id);
+                if (!btn) return;
+                const press = (ev) => {
+                    ev.preventDefault();
+                    inputState[keyName] = true;
+                    btn.classList.add('pressed');
+                };
+                const release = (ev) => {
+                    ev.preventDefault();
+                    inputState[keyName] = false;
+                    btn.classList.remove('pressed');
+                };
+                btn.addEventListener('touchstart', press, { passive: false });
+                btn.addEventListener('touchend', release, { passive: false });
+                btn.addEventListener('touchcancel', release, { passive: false });
+                btn.addEventListener('mousedown', press);
+                btn.addEventListener('mouseup', release);
+                btn.addEventListener('mouseleave', release);
+            };
+
+            bindTouchBtn('touch-up', 'up');
+            bindTouchBtn('touch-down', 'down');
+            bindTouchBtn('touch-left', 'left');
+            bindTouchBtn('touch-right', 'right');
+        }
+
+        function bindUIEvents() {
+            const serverInput = document.getElementById('server-url-input');
+            if (serverInput && !serverInput.value) {
+                serverInput.value = getDefaultServerUrl();
+            }
+
+            document.getElementById('btn-create-room')?.addEventListener('click', () => createRoom());
+            document.getElementById('btn-join-room')?.addEventListener('click', () => joinRoom());
+            document.getElementById('btn-local-play')?.addEventListener('click', () => activateLocalSandboxFallback());
+
+            document.getElementById('btn-copy-code')?.addEventListener('click', () => {
+                const code = document.getElementById('display-room-code')?.textContent || '';
+                if (!code || code === '-----') return;
+                try {
+                    const temp = document.createElement('textarea');
+                    temp.value = code;
+                    document.body.appendChild(temp);
+                    temp.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(temp);
+                    showToast(`Oda kodu kopyalandı: ${code}`, 'success');
+                } catch (e) {
+                    showToast(`Kod: ${code}`, 'info');
+                }
+            });
+
+            document.getElementById('btn-leave-lobby')?.addEventListener('click', leaveToMenu);
+            document.getElementById('btn-quit-game')?.addEventListener('click', leaveToMenu);
+
+            document.getElementById('btn-start-race')?.addEventListener('click', () => {
+                if (isHost) startCountdownAsHost();
+            });
+
+            document.getElementById('btn-back-lobby')?.addEventListener('click', () => {
+                if (isHost) {
+                    if (isLocalMode) {
+                        gamePhase = 'lobby';
+                        switchScreen('lobby');
+                        renderLobby();
+                    } else if (socket && socket.connected) {
+                        socket.emit('return_to_lobby');
+                    }
+                }
+            });
+
+            document.getElementById('btn-toggle-touch')?.addEventListener('click', () => {
+                touchControlsEnabled = !touchControlsEnabled;
+                const mobileCtrl = document.getElementById('mobile-controls');
+                if (mobileCtrl) {
+                    mobileCtrl.classList.toggle('hidden', !touchControlsEnabled);
+                }
+            });
+
+            window.addEventListener('resize', resizeCanvases);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initColorPicker();
+            bindControls();
+            bindUIEvents();
+            resizeCanvases();
+            requestAnimationFrame(gameLoop);
+        });
+    </script>
+</body>
+</html>
