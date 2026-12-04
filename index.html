@@ -292,36 +292,105 @@
 
     <script>
         // ==========================================
-        // 1. BİLDİRİM SİSTEMİ & RENK PALETİ
+        // 2. PİST TANIMLARI, KONTROL NOKTALARI & SABİTLER
         // ==========================================
-        const CAR_COLORS = [
-            { name: 'Neon Camgöbeği', hex: '#22d3ee', glow: 'rgba(34, 211, 238, 0.7)' },
-            { name: 'Siber Pembe', hex: '#ec4899', glow: 'rgba(236, 72, 153, 0.7)' },
-            { name: 'Asit Yeşili', hex: '#4ade80', glow: 'rgba(74, 222, 128, 0.7)' },
-            { name: 'Plazma Moru', hex: '#a855f7', glow: 'rgba(168, 85, 247, 0.7)' },
-            { name: 'Güneş Turuncusu', hex: '#fb923c', glow: 'rgba(251, 146, 60, 0.7)' },
-            { name: 'Altın Sarısı', hex: '#facc15', glow: 'rgba(250, 204, 21, 0.7)' }
+        const TOTAL_LAPS = 3;
+        const TRACK_HALF_WIDTH = 95;
+
+        // Kapalı devre yarış pisti kontrol noktaları (saat yönünde)
+        const TRACK_WAYPOINTS = [
+            { x: 0, y: -520 },
+            { x: 680, y: -520 },
+            { x: 960, y: -260 },
+            { x: 920, y: 140 },
+            { x: 520, y: 240 },
+            { x: 340, y: 520 },
+            { x: -380, y: 540 },
+            { x: -880, y: 360 },
+            { x: -960, y: -120 },
+            { x: -640, y: -480 }
         ];
 
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            if (!container) return;
-            const toast = document.createElement('div');
-            const colors = {
-                info: 'bg-[#2A1642]/95 border-cyan-400 text-cyan-200',
-                success: 'bg-emerald-950/95 border-emerald-400 text-emerald-200',
-                error: 'bg-rose-950/95 border-rose-500 text-rose-200',
-                warn: 'bg-amber-950/95 border-amber-400 text-amber-200'
+        function catmullRom(p0, p1, p2, p3, t) {
+            const t2 = t * t;
+            const t3 = t2 * t;
+            return {
+                x: 0.5 * (
+                    (2 * p1.x) +
+                    (-p0.x + p2.x) * t +
+                    (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+                    (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+                ),
+                y: 0.5 * (
+                    (2 * p1.y) +
+                    (-p0.y + p2.y) * t +
+                    (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+                    (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+                )
             };
-            toast.className = `border px-4 py-3 rounded-xl shadow-xl backdrop-blur-md text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
-            toast.textContent = message;
-            container.appendChild(toast);
+        }
 
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                toast.style.transform = 'translateY(-8px)';
-                setTimeout(() => toast.remove(), 300);
-            }, 3400);
+        function buildTrackSamples(points, stepsPerSegment = 24) {
+            const rawPts = [];
+            const n = points.length;
+            for (let i = 0; i < n; i++) {
+                const p0 = points[(i - 1 + n) % n];
+                const p1 = points[i];
+                const p2 = points[(i + 1) % n];
+                const p3 = points[(i + 2) % n];
+                for (let s = 0; s < stepsPerSegment; s++) {
+                    rawPts.push(catmullRom(p0, p1, p2, p3, s / stepsPerSegment));
+                }
+            }
+            return rawPts.map((pt, idx) => {
+                const next = rawPts[(idx + 1) % rawPts.length];
+                return {
+                    x: pt.x,
+                    y: pt.y,
+                    angle: Math.atan2(next.y - pt.y, next.x - pt.x)
+                };
+            });
+        }
+
+        const TRACK_SAMPLES = buildTrackSamples(TRACK_WAYPOINTS, 24);
+
+        function getClosestTrackInfo(x, y, hintIndex = 0) {
+            const total = TRACK_SAMPLES.length;
+            let bestIdx = 0;
+            let bestDistSq = Infinity;
+
+            // Önce ipucu çevresinde dar alanda ara; bulunamazsa tüm pisti tara
+            const searchRadius = 40;
+            for (let offset = -searchRadius; offset <= searchRadius; offset++) {
+                const idx = ((hintIndex + offset) % total + total) % total;
+                const pt = TRACK_SAMPLES[idx];
+                const dx = x - pt.x;
+                const dy = y - pt.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq) {
+                    bestDistSq = d2;
+                    bestIdx = idx;
+                }
+            }
+
+            if (bestDistSq > (TRACK_HALF_WIDTH * 2.5) ** 2) {
+                for (let i = 0; i < total; i++) {
+                    const pt = TRACK_SAMPLES[i];
+                    const dx = x - pt.x;
+                    const dy = y - pt.y;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < bestDistSq) {
+                        bestDistSq = d2;
+                        bestIdx = i;
+                    }
+                }
+            }
+
+            return {
+                index: bestIdx,
+                distance: Math.sqrt(bestDistSq),
+                sample: TRACK_SAMPLES[bestIdx]
+            };
         }
 
         // ==========================================
@@ -360,7 +429,7 @@
         function getDefaultServerUrl() {
             if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
                 if (window.location.hostname) {
-                    return `${window.location.protocol}//${window.location.hostname}:${window.location.port || '3000'}`;
+                    return window.location.origin;
                 }
             }
             return 'http://localhost:3000';
@@ -399,7 +468,13 @@
             }
 
             const inputEl = document.getElementById('server-url-input');
-            const targetUrl = ((inputEl?.value || getDefaultServerUrl()).trim()).replace(/\/+$/, '');
+            let targetUrl = ((inputEl?.value || getDefaultServerUrl()).trim()).replace(/\/+$/, '');
+
+            // Render gibi harici HTTPS adreslerin sonuna yanlışlıkla :3000 eklendiyse temizle
+            if (/^https?:\/\/[^/]+:3000$/i.test(targetUrl) && !/localhost|127\.0\.0\.1/i.test(targetUrl)) {
+                targetUrl = targetUrl.replace(/:3000$/i, '');
+                if (inputEl) inputEl.value = targetUrl;
+            }
 
             if (socket && socket.connected && connectedServerUrl === targetUrl) {
                 onConnected(socket);
@@ -407,12 +482,12 @@
             }
 
             disconnectSocket();
-            setConnectionStatus(true, `Sunucuya bağlanılıyor (${targetUrl})...`);
+            setConnectionStatus(true, 'Sunucuya bağlanılıyor (uykudaysa 30-45 sn sürebilir)...');
 
             let settled = false;
             const s = io(targetUrl, {
-                transports: ['websocket', 'polling'],
-                timeout: 6000,
+                transports: ['polling', 'websocket'],
+                timeout: 20000,
                 reconnection: true
             });
             socket = s;
@@ -421,8 +496,8 @@
             const connectTimer = setTimeout(() => {
                 if (settled) return;
                 setConnectionStatus(false);
-                showToast(`Sunucuya ulaşılamadı (${targetUrl}). server.js çalışıyor mu?`, 'error');
-            }, 6500);
+                showToast(`Sunucuya ulaşılamadı (${targetUrl}). Render panelinde servisin "Live" olduğundan emin ol.`, 'error');
+            }, 25000);
 
             s.on('connect', () => {
                 clearTimeout(connectTimer);
